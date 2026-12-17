@@ -1,0 +1,21 @@
+# Optional: for clusters with an ingress controller (ingress-nginx, minikube's
+# ingress addon). Add "127.0.0.1 anchorage.local" to the hosts file, then open
+# http://anchorage.local. The Kind setup uses the NodePort instead, so no
+# controller has to run.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: anchorage
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: anchorage.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

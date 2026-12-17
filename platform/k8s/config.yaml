@@ -1,0 +1,16 @@
+# Non-sensitive settings. DB_HOST is the PostgreSQL Service's cluster DNS name.
+#
+# The credentials are NOT in git. scripts/up.sh creates the Secret
+# "db-credentials" (POSTGRES_USER, POSTGRES_PASSWORD) with a random password:
+#   kubectl -n anchorage create secret generic db-credentials \
+#     --from-literal=POSTGRES_USER=anchorage --from-literal=POSTGRES_PASSWORD=<random>
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  DB_HOST: "postgres.anchorage.svc.cluster.local"
+  DB_PORT: "5432"
+  DB_NAME: "anchorage"
+  PORT: "3000"
+  NODE_ENV: "production"

@@ -1,0 +1,29 @@
+# kubectl apply -k platform/k8s
+#
+# To run a different app on the platform, point these two images at your own
+# and keep the contract described in the README (/health, /metrics, port 3000).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: anchorage
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: anchorage
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - backend.yaml
+  - frontend.yaml
+  - autoscaling.yaml
+  # - ingress.yaml   # only for clusters that run an ingress controller
+
+images:
+  - name: anchorage-backend
+    newName: docker.io/ayaanvashu/anchorage-backend
+    newTag: "1.0.0"
+  - name: anchorage-frontend
+    newName: docker.io/ayaanvashu/anchorage-frontend
+    newTag: "1.0.0"
