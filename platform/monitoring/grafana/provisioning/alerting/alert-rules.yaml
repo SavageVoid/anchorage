@@ -1,0 +1,115 @@
+# Grafana-managed alert rules, provisioned from git.
+#
+# 1. API HTTP 5xx error rate above 5% (critical)
+#      A = share of user requests answered with 5xx, in %, over 5 minutes
+#      B = user request rate in req/s over 5 minutes  -> minimum-traffic guard
+#      C = A > 5 AND B > 0.05                          -> condition, must hold 2m
+#
+#    Why it does not raise false alarms:
+#      * /health (kubelet probes), /metrics (Prometheus) and /api/status (the UI's
+#        status poll) are excluded: they are machine traffic, not users, and would
+#        otherwise dilute or fake the error rate.
+#      * B > 0.05 req/s (about 15 requests in 5 minutes): one failed request on an
+#        idle system is a "100% error rate" but not an incident.
+#      * clamp_min(..., 0.001) avoids division by zero; "or vector(0)" turns
+#        "no 5xx series yet" into 0 instead of "no data".
+#      * for: 2m, evaluated every 30s: a blip never pages anyone.
+#      * no data = OK (no traffic means nothing to alert on).
+#
+# 2. API running below desired replicas (warning)
+#      desired - available > 0 for 3 minutes. Short gaps during a rolling update
+#      or an HPA scale-up stay under 3 minutes and do not fire.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: anchorage-backend
+    folder: Anchorage
+    interval: 30s
+    rules:
+      - uid: anchorage-backend-5xx
+        title: API HTTP 5xx error rate above 5%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: prometheus }
+              instant: true
+              range: false
+              intervalMs: 15000
+              maxDataPoints: 43200
+              expr: |
+                (
+                  (sum(rate(http_requests_total{job="app-backend", status_code=~"5..", route!~"/health|/metrics|/api/status"}[5m])) or vector(0))
+                  /
+                  clamp_min(sum(rate(http_requests_total{job="app-backend", route!~"/health|/metrics|/api/status"}[5m])), 0.001)
+                ) * 100
+          - refId: B
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: B
+              datasource: { type: prometheus, uid: prometheus }
+              instant: true
+              range: false
+              intervalMs: 15000
+              maxDataPoints: 43200
+              expr: |
+                sum(rate(http_requests_total{job="app-backend", route!~"/health|/metrics|/api/status"}[5m])) or vector(0)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: "$A > 5 && $B > 0.05"
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severity: critical
+          service: anchorage-backend
+        annotations:
+          summary: The API is answering users with HTTP 5xx errors
+          description: >-
+            More than 5% of user requests to the API returned HTTP 5xx for at least
+            2 minutes (with at least 0.05 req/s of traffic). Check the backend pods
+            and the PostgreSQL deployment in the anchorage namespace.
+
+      - uid: anchorage-backend-replicas
+        title: API running below desired replicas
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource: { type: prometheus, uid: prometheus }
+              instant: true
+              range: false
+              intervalMs: 15000
+              maxDataPoints: 43200
+              expr: |
+                sum(kube_deployment_spec_replicas{namespace="anchorage", deployment="backend"})
+                - sum(kube_deployment_status_replicas_available{namespace="anchorage", deployment="backend"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: "$A > 0"
+        noDataState: OK
+        execErrState: Error
+        for: 3m
+        labels:
+          severity: warning
+          service: anchorage-backend
+        annotations:
+          summary: Fewer API pods are available than desired
+          description: >-
+            The backend Deployment has had fewer available replicas than desired for
+            3 minutes. Look for pods in CrashLoopBackOff, Pending or failing readiness.
