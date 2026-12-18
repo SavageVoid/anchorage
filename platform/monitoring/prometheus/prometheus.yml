@@ -1,0 +1,60 @@
+# Prometheus scrape configuration. Loaded into the ConfigMap "prometheus-config"
+# by scripts/deploy-monitoring.sh, so this file in git is the only source of truth.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: kind-anchorage
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Every API pod behind the "backend" Service, found through Kubernetes service
+  # discovery. Scaling the Deployment (or the HPA doing it) adds and removes
+  # targets automatically; nothing here lists pod IPs.
+  - job_name: app-backend
+    metrics_path: /metrics
+    kubernetes_sd_configs:
+      - role: endpoints
+        namespaces:
+          names: [anchorage]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name]
+        action: keep
+        regex: backend
+      - source_labels: [__meta_kubernetes_endpoint_port_name]
+        action: keep
+        regex: http
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_service_name]
+        target_label: service
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # Container CPU and memory from the kubelet's built-in cAdvisor.
+  - job_name: kubernetes-cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      insecure_skip_verify: true   # Kind's kubelet serves a self-signed certificate
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+    metric_relabel_configs:
+      # cAdvisor exposes hundreds of series per container. Keep only the two the
+      # dashboard uses: this is the biggest single memory saving in the stack.
+      - source_labels: [__name__]
+        action: keep
+        regex: container_cpu_usage_seconds_total|container_memory_working_set_bytes
+
+  # Kubernetes object state: desired/available replicas, pod readiness.
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["kube-state-metrics.monitoring.svc.cluster.local:8080"]
