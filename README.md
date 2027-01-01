@@ -1,6 +1,6 @@
 # Anchorage
 
-**A small, production-style Kubernetes platform that runs, scales and watches a three-tier web app, and fits on an 8 GB laptop.**
+**A small, production-style Kubernetes platform that runs, scales and watches a three-tier web app on a budget of 0.3 CPU and 576 MiB of memory.**
 
 Containers, self-healing replicated deployments, persistent storage, autoscaling, Prometheus metrics, a Grafana dashboard and alert rules that don't fire on noise. All of it is declared in git and comes up with one command. The sample workload is a book catalogue (React + Node.js + PostgreSQL), but the platform only depends on a small [app contract](#plug-in-your-own-app), so any web app that follows it can run in its place.
 
@@ -52,9 +52,9 @@ flowchart LR
 * The **frontend** serves the static build and reverse-proxies `/api` to the `backend` Service, so the browser only ever talks to one origin (no CORS, no hard-coded hosts).
 * **Prometheus** finds API pods through the endpoints of the `backend` Service. When the HPA adds a pod, it is scraped within seconds without any config change.
 
-## Built for an 8 GB laptop
+## Resource budget
 
-The platform was developed and tested on a Windows 11 laptop with 8 GB RAM (WSL2 + Docker Engine + Kind), next to a browser and an editor. Every component has explicit requests and limits, sized from real measurements:
+Every component has explicit requests and limits, sized from real measurements on a single-node Kind cluster (8 GB host):
 
 | Component | Replicas | Request (each) | Limit (each) | Measured |
 |---|---|---|---|---|

@@ -1,5 +1,5 @@
 # Single-node Kind cluster. NodePorts are mapped straight to the host, so no
-# ingress controller or load balancer has to run on a small laptop.
+# ingress controller or load balancer has to run.
 #   30080 web app   30090 Prometheus   30300 Grafana
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4

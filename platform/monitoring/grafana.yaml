@@ -38,7 +38,7 @@ spec:
                 secretKeyRef: { name: grafana-admin, key: admin-password }
             - name: GF_USERS_ALLOW_SIGN_UP
               value: "false"
-            # no phoning home, no news feed: less CPU, memory and network on a laptop
+            # no phoning home, no news feed: less CPU, memory and network
             - name: GF_ANALYTICS_REPORTING_ENABLED
               value: "false"
             - name: GF_ANALYTICS_CHECK_FOR_UPDATES
