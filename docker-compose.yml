@@ -1,0 +1,39 @@
+# Run the workload without Kubernetes (quick local check):
+#   cp .env.example .env && docker compose up -d --build   ->  http://localhost:8081
+# Service names match what the app expects: the web container's nginx proxies to
+# "backend", and DATABASE_URL in .env points at host "db".
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./app/backend
+    image: docker.io/ayaanvashu/anchorage-backend:1.0.0
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./app/frontend
+    image: docker.io/ayaanvashu/anchorage-frontend:1.0.0
+    ports:
+      - "8081:8080"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
