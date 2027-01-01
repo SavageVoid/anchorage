@@ -1,0 +1,20 @@
+{
+  "name": "anchorage-api",
+  "version": "1.0.0",
+  "description": "Sample API workload for the Anchorage platform: book catalogue and orders on PostgreSQL, with Prometheus metrics.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "prom-client": "^15.1.3"
+  }
+}
