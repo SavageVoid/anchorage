@@ -21,7 +21,9 @@ grafana_password() { kubectl -n monitoring get secret grafana-admin -o jsonpath=
 status() {
   curl -s -u "admin:$(grafana_password)" "$GRAFANA/api/prometheus/grafana/api/v1/rules" |
     jq -r '.data.groups[].rules[] | "\(.state | ascii_upcase)\t\(.name)"'
-  [ -f "$STATE/traffic.log" ] && echo "last HTTP codes: $(tail -n 5 "$STATE/traffic.log" | tr '\n' ' ')"
+  if [ -f "$STATE/traffic.pid" ] && [ -f "$STATE/traffic.log" ]; then
+    echo "last HTTP codes: $(tail -n 5 "$STATE/traffic.log" | tr '\n' ' ')"
+  fi
 }
 
 case "${1:-}" in
