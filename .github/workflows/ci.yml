@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.57.1
+  KUBECONFORM_VERSION: v0.6.7
+
+jobs:
+  test:
+    name: Test and build the app
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/backend/package-lock.json
+            app/frontend/package-lock.json
+
+      - name: API tests
+        working-directory: app/backend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Web build
+        working-directory: app/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  lint:
+    name: Validate manifests and scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: kubeconform (Kubernetes schemas)
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz kubeconform
+          kubectl kustomize platform/k8s | ./kubeconform -strict -summary -
+          ./kubeconform -strict -summary platform/k8s/ingress.yaml \
+            platform/monitoring/namespace.yaml platform/monitoring/prometheus.yaml \
+            platform/monitoring/kube-state-metrics.yaml platform/monitoring/grafana.yaml
+
+      - name: Dashboard JSON
+        run: jq -e '.panels | length > 0' platform/monitoring/grafana/dashboards/*.json > /dev/null
+
+      - name: shellcheck
+        run: shellcheck -S warning scripts/*.sh
+
+  images:
+    name: Build and scan images
+    runs-on: ubuntu-24.04
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build --build-arg APP_VERSION=ci-${GITHUB_SHA::7} -t anchorage-${{ matrix.part }}:ci app/${{ matrix.part }}
+
+      - name: Size
+        run: docker image ls anchorage-${{ matrix.part }}:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+
+      - name: Trivy (report HIGH and CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+            image --quiet --severity HIGH,CRITICAL --ignore-unfixed anchorage-${{ matrix.part }}:ci
+
+      - name: Trivy gate (fail on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+            image --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 anchorage-${{ matrix.part }}:ci
