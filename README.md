@@ -4,22 +4,45 @@
 
 Containers, self-healing replicated deployments, persistent storage, autoscaling, Prometheus metrics, a Grafana dashboard and alert rules that don't fire on noise. All of it is declared in git and comes up with one command. The sample workload is a book catalogue (React + Node.js + PostgreSQL), but the platform only depends on a small [app contract](#plug-in-your-own-app), so any web app that follows it can run in its place.
 
+<p>
+  <img src="https://skillicons.dev/icons?i=kubernetes,docker,prometheus,grafana,nodejs,react,postgres,nginx,vite,bash&perline=10" alt="Kubernetes, Docker, Prometheus, Grafana, Node.js, React, PostgreSQL, nginx, Vite, Bash" />
+</p>
+
 ![Grafana dashboard](docs/screenshots/grafana-01-dashboard.png)
 
 ---
 
 ## Highlights
 
-| | What | Why it matters |
-|---|---|---|
-| 🧱 | **App-agnostic platform.** The workload is two images in [`kustomization.yaml`](platform/k8s/kustomization.yaml) plus a 3-point contract (`/health`, `/metrics`, port 3000). | Swap the sample app for any other without touching Deployments, Services, scrape config, dashboard or alerts. |
-| 🔔 | **Alerting that doesn't cry wolf.** The 5xx alert uses a traffic guard, excludes probe and scrape traffic, guards against division by zero and waits 2 minutes before firing. | One failed request on an idle system is a "100% error rate" but not an incident. It was checked with a real failure test (below). |
-| 🩹 | **Failures degrade instead of crash.** The API survives a database outage: it answers 5xx, keeps its pods Ready, and reconnects by itself. | Found during failure testing. The first version crash-looped when PostgreSQL went away, which hid the outage from the metrics instead of showing it. |
-| 🔁 | **Zero-downtime rollouts.** `maxUnavailable: 0`, a `preStop` drain, graceful `SIGTERM` handling and PodDisruptionBudgets. | A rolling update or node drain never drops in-flight requests or takes the last pod away. |
-| 📦 | **Monitoring as code.** Scrape config, data source, dashboard and alert rules are files in git, turned into ConfigMaps and provisioned into Grafana. | After any restart Grafana comes back exactly the same. No click-ops, reviewable diffs. |
-| 🪶 | **Frugal by design.** Tuned requests/limits, filtered cAdvisor series, 12 h retention, kube-state-metrics limited to 8 object types, telemetry off, no ingress controller. | The whole stack (3-tier app, Prometheus, Grafana, kube-state-metrics) asks for **0.3 CPU and 576 MiB** of memory. |
-| 🔒 | **Secure defaults.** Non-root containers, read-only root filesystems, all Linux capabilities dropped, no service-account tokens in app pods, credentials generated at deploy time, `/metrics` not exposed publicly. | Matches common Kubernetes hardening baselines (Pod Security "restricted"-style settings) without extra tooling. |
-| 👀 | **You can see the load balancing.** Every API response says which pod served it, and the web UI charts requests per replica live. | Makes Services, replicas and failover visible in a browser, not just in `kubectl`. |
+### Reliability
+
+- **Zero-downtime rollouts**: `maxUnavailable: 0`, a `preStop` drain and graceful `SIGTERM` handling, so updates never drop in-flight requests.
+- **PodDisruptionBudgets**: a node drain can never take the last API or web pod away.
+- **Degrades instead of crashing**: during a database outage the API answers 5xx, stays Ready and reconnects by itself.
+- **Autoscaling**: the HPA runs 2 to 4 API pods on CPU load, with a scale-down delay to stop flapping.
+
+### Observability
+
+- **Monitoring as code**: scrape config, dashboard and alert rules live in git and are provisioned into Grafana on every start.
+- **Alerts without false alarms**: the 5xx alert needs real user traffic, ignores probes and scrapes, and must hold for 2 minutes.
+- **Tested for real**: a controlled database outage took the alert from Normal to Pending to Firing in about 3 minutes.
+- **Visible load balancing**: every response names the pod that served it, and the UI charts requests per replica live.
+
+### Efficiency
+
+- **Small footprint**: the whole stack (app, Prometheus, Grafana, kube-state-metrics) reserves **0.3 CPU and 576 MiB**.
+- **Lean metrics**: only the cAdvisor series the dashboard uses are kept, with 12 h retention.
+- **Small images**: the web image is 20 MB compressed, built in multiple stages and served by nginx.
+
+### Security
+
+- **Hardened pods**: non-root, read-only root filesystem, all Linux capabilities dropped, no service-account token.
+- **No secrets in git**: database and Grafana passwords are generated at deploy time.
+- **Internal-only metrics**: `/metrics` is never exposed through the public web port.
+
+### Portable
+
+- **Bring your own app**: swap the two images in [`kustomization.yaml`](platform/k8s/kustomization.yaml). Anything that serves `/health` and `/metrics` on port 3000 works with the same manifests, dashboard and alerts.
 
 ## Architecture
 
