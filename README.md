@@ -1,5 +1,9 @@
 # Anchorage
 
+[![CI](https://github.com/SavageVoid/anchorage/actions/workflows/ci.yml/badge.svg)](https://github.com/SavageVoid/anchorage/actions/workflows/ci.yml)
+[![Docker Hub](https://img.shields.io/badge/docker%20hub-ayaanvashu%2Fanchorage-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/ayaanvashu/anchorage-backend)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **A small, production-style Kubernetes platform that runs, scales and watches a three-tier web app on a budget of 0.3 CPU and 576 MiB of memory.**
 
 Containers, self-healing replicated deployments, persistent storage, autoscaling, Prometheus metrics, a Grafana dashboard and alert rules that don't fire on noise. All of it is declared in git and comes up with one command. The sample workload is a book catalogue (React + Node.js + PostgreSQL), but the platform only depends on a small [app contract](#plug-in-your-own-app), so any web app that follows it can run in its place.
@@ -16,10 +20,10 @@ Containers, self-healing replicated deployments, persistent storage, autoscaling
 
 ### Reliability
 
-- **Zero-downtime rollouts**: `maxUnavailable: 0`, a `preStop` drain and graceful `SIGTERM` handling, so updates never drop in-flight requests.
+- **Zero-downtime rollouts**: `maxUnavailable: 0`, a `preStop` drain and graceful `SIGTERM` handling. Rolling the API and web tiers to a new version under constant traffic: 186 of 186 requests answered 200.
 - **PodDisruptionBudgets**: a node drain can never take the last API or web pod away.
 - **Degrades instead of crashing**: during a database outage the API answers 5xx, stays Ready and reconnects by itself.
-- **Autoscaling**: the HPA runs 2 to 4 API pods on CPU load, with a scale-down delay to stop flapping.
+- **Autoscaling, load-tested**: the HPA runs 2 to 4 API pods on CPU. A k6 test at ~250 req/s took it from 2 to 4 pods within about 20 s of CPU crossing the target: 58,420 requests, 0 errors, p95 5 ms ([details](#load-test-autoscaling)).
 
 ### Observability
 
@@ -32,13 +36,18 @@ Containers, self-healing replicated deployments, persistent storage, autoscaling
 
 - **Small footprint**: the whole stack (app, Prometheus, Grafana, kube-state-metrics) reserves **0.3 CPU and 576 MiB**.
 - **Lean metrics**: only the cAdvisor series the dashboard uses are kept, with 12 h retention.
-- **Small images**: the web image is 20 MB compressed, built in multiple stages and served by nginx.
+- **Small images**: the web image is a multi-stage build that ships only static files on nginx. The API image has production dependencies only.
 
 ### Security
 
 - **Hardened pods**: non-root, read-only root filesystem, all Linux capabilities dropped, no service-account token.
+- **Scanned images**: Trivy finds 0 fixable HIGH or CRITICAL CVEs in the 1.0.1 images, down from 39 (API) and 78 (web) in 1.0.0. The fix was removing npm from the runtime image and applying Alpine security updates at build time.
 - **No secrets in git**: database and Grafana passwords are generated at deploy time.
 - **Internal-only metrics**: `/metrics` is never exposed through the public web port.
+
+### Delivery
+
+- **CI on every push**: API tests, web build, Kubernetes schema validation (kubeconform), shellcheck, then both images are built and scanned with Trivy. A fixable CRITICAL CVE fails the build.
 
 ### Portable
 
@@ -81,19 +90,19 @@ Every component has explicit requests and limits, sized from real measurements o
 
 | Component | Replicas | Request (each) | Limit (each) | Measured |
 |---|---|---|---|---|
-| backend (Node.js) | 2 (HPA 2–4) | 50m / 64 Mi | 300m / 192 Mi | 29–38 Mi, ~8m CPU |
+| backend (Node.js) | 2 (HPA 2–4) | 50m / 64 Mi | 300m / 192 Mi | 22–65 Mi, ~7m CPU |
 | frontend (nginx) | 2 | 20m / 32 Mi | 200m / 64 Mi | 7 Mi, ~1m CPU |
-| PostgreSQL | 1 | 50m / 128 Mi | 500m / 256 Mi | 26 Mi, ~7m CPU |
-| Prometheus | 1 | 50m / 128 Mi | 500m / 384 Mi | |
-| kube-state-metrics | 1 | 10m / 32 Mi | 200m / 96 Mi | |
-| Grafana | 1 | 50m / 96 Mi | 500m / 256 Mi | |
-| **Total** | | **300m / 576 Mi** | **2.7 cores / 1.5 GiB** | app at idle: **~24m CPU** for 5 pods |
+| PostgreSQL | 1 | 50m / 128 Mi | 500m / 256 Mi | 28–31 Mi, ~5m CPU |
+| Prometheus | 1 | 50m / 128 Mi | 500m / 384 Mi | 42–63 Mi, ~4m CPU |
+| kube-state-metrics | 1 | 10m / 32 Mi | 200m / 96 Mi | 11–14 Mi, ~2m CPU |
+| Grafana | 1 | 50m / 96 Mi | 500m / 256 Mi | 64–78 Mi, ~4m CPU |
+| **Total** | | **300m / 576 Mi** | **2.7 cores / 1.5 GiB** | whole stack at idle: **~30m CPU, 200–290 Mi** for 8 pods |
 
-*Measured with `kubectl top` on the first deployment ([screenshot](docs/screenshots/k8s-02-limits-probes-hpa-top.png)).*
+*Measured with `kubectl top` on the 1.0.1 deployment; the upper values are right after the load test ([screenshot](docs/screenshots/k8s-02-limits-probes-hpa-top.png)).*
 
 What keeps it small:
 
-* **Images:** the web image is a multi-stage build: Node.js only at build time, then static files on nginx. It is **20 MB compressed** (73.8 MB unpacked). The API image has production dependencies only, installed from the lockfile, with the npm cache removed ([screenshot](docs/screenshots/k8s-03-image-sizes-and-monitoring-stack.png)).
+* **Images:** the web image is a multi-stage build: Node.js only at build time, then static files on nginx (**32 MB compressed**). The API image has production dependencies only, installed from the lockfile. npm, npx, corepack and yarn are then deleted: the app never calls them at runtime, and their bundled packages carried 36 of the image's 39 fixable HIGH/CRITICAL CVEs ([screenshot](docs/screenshots/k8s-03-image-sizes-and-monitoring-stack.png)).
 * **Prometheus:** cAdvisor exposes hundreds of series per container. A `metric_relabel_configs` rule keeps only the two the dashboard uses (CPU and working-set memory). Retention is 12 h, and storage is an `emptyDir`.
 * **Metric cardinality:** the API labels metrics with the route pattern (`/api/books`), never the raw URL. Scanner and typo URLs all share one `unmatched` label, so random paths cannot grow the series count.
 * **kube-state-metrics:** limited to 8 resource types instead of all of them.
@@ -197,28 +206,51 @@ $A > 5 && $B > 0.05
 
 [`scripts/chaos-db-outage.sh`](scripts/chaos-db-outage.sh) scales PostgreSQL to 0 while sending about 1 req/s of real traffic, then restores it.
 
-Result from the first run:
+Recorded run (Grafana's rules API reports Normal as `INACTIVE`):
 
 ```
-t+0s     Normal    PostgreSQL scaled to 0, traffic running; API pods stay 1/1 Running
-t+60s    Pending   error rate 100% > 5%, traffic 0.17 req/s > 0.05
-t+180s   Firing    condition held for 2 minutes
-stop  -> PostgreSQL back to 1, rows intact on the PVC, alert returns to Normal
+t+0s     Normal    PostgreSQL scaled to 0, traffic running; every /api/books call returns 500
+t+65s    Pending   error rate ~100% > 5%, with real user traffic
+t+191s   Firing    condition held for 2 minutes
+t+267s   stop      PostgreSQL back on a new pod, same PVC, API answering 200 again
+t+601s   Normal    5-minute error rate back under 5%
 ```
 
-| Pending | Firing | State history |
-|---|---|---|
-| ![pending](docs/screenshots/alert-01-pending.png) | ![firing](docs/screenshots/alert-02-firing.png) | ![history](docs/screenshots/alert-03-state-history.png) |
+The two API pods stayed `1/1 Running` with 0 restarts for the whole outage. That is the point of keeping the database out of the liveness probe.
+
+![outage timeline](docs/screenshots/alert-01-db-outage-timeline.png)
 
 These properties were verified on the running cluster:
 
 * **Self-healing:** a deleted pod is replaced by its Deployment.
-* **Persistence:** a book added through the API survived the PostgreSQL pod being deleted and recreated.
-* **Stays up:** the API pods stayed Ready for the whole outage.
+* **Persistence:** orders written before the outage were still there after PostgreSQL came back on a new pod with the same PVC.
+* **Stays up:** the API pods stayed Ready for the whole outage and reconnected to the database on their own.
+* **Zero-downtime rollout:** moving both tiers from 1.0.0 to 1.0.1 under constant traffic: 186 of 186 requests returned 200.
+
+## Load test: autoscaling
+
+[`scripts/load-test.sh`](scripts/load-test.sh) runs [`load-test.js`](scripts/load-test.js) in the `grafana/k6` image: 40 virtual users ramping up over 4 minutes against the web tier, with pass/fail thresholds (error rate < 1%, p95 < 500 ms). It samples the HPA every 10 seconds while the test runs.
+
+```
+t+ 52s  cpu 21%/70%   replicas 2 (desired 2)
+t+ 62s  cpu 124%/70%  replicas 2 (desired 4)    metrics-server reports the load
+t+ 73s  cpu 217%/70%  replicas 4 (desired 4)    two new pods Ready and in the Service
+...
+t+251s  cpu 328%/70%  replicas 4 (desired 4)    capped at maxReplicas
+
+http_reqs ......... 58420   247.5/s
+http_req_failed ... 0.00%   0 out of 58420
+http_req_duration . p(95)=5.17ms
+```
+
+Prometheus picked up the new pods through service discovery with no config change, and the HPA went back to 2 pods after the 120 s scale-down window. CPU stays above the target at 4 pods because 70% is measured against a 50m request: that is where the `maxReplicas` cap applies.
+
+![load test](docs/screenshots/load-01-k6-hpa-2-to-4.png)
 
 ## Repository layout
 
 ```
+.github/workflows/    ci.yml: tests, web build, kubeconform, shellcheck, image build + Trivy
 app/
   backend/            Node.js API: src/ (app, db, metrics, server), tests, Dockerfile
   frontend/           React UI (Vite), nginx.conf, multi-stage Dockerfile
@@ -228,7 +260,7 @@ platform/
   monitoring/         Prometheus, kube-state-metrics, Grafana manifests
     prometheus/       prometheus.yml (scrape config)
     grafana/          provisioning (data source, dashboards, alert rules) and dashboard JSON
-scripts/              up, down, build-push, deploy-monitoring, chaos-db-outage, grafana-password
+scripts/              up, down, build-push, deploy-monitoring, chaos-db-outage, load-test, grafana-password
 docs/screenshots/
 docker-compose.yml    run the workload without Kubernetes
 ```
@@ -238,30 +270,29 @@ docker-compose.yml    run the workload without Kubernetes
 ```bash
 cd app/backend  && npm ci && npm test     # API tests, no database needed
 cd app/frontend && npm ci && npm run dev  # UI on :5173, proxies /api to localhost:3000
-scripts/build-push.sh 1.0.1               # build, tag and push both images
+scripts/build-push.sh 1.0.2               # build, tag and push both images
 KIND=1 PUSH=0 scripts/build-push.sh dev   # ...or load them straight into Kind
+scripts/load-test.sh                      # k6 against the cluster, prints the HPA timeline
 ```
+
+[CI](.github/workflows/ci.yml) runs the same checks on every push and pull request: API tests, web build, schema validation of every manifest with kubeconform, shellcheck, then a Docker build and a Trivy scan of both images. HIGH and CRITICAL findings are reported, and a fixable CRITICAL fails the build.
 
 Images: [`ayaanvashu/anchorage-backend`](https://hub.docker.com/r/ayaanvashu/anchorage-backend) and [`ayaanvashu/anchorage-frontend`](https://hub.docker.com/r/ayaanvashu/anchorage-frontend) on Docker Hub.
 
 ## Screenshots
 
+All taken on the same 1.0.1 deployment: the dashboard at the top covers the database outage, the recovery and the load test.
+
 | | |
 |---|---|
-| ![ui](docs/screenshots/web-01-ui-preview.png) | ![targets](docs/screenshots/prom-01-targets-up.png) |
-| Web UI with the live replica view | Prometheus: every API pod discovered and UP |
-| ![pods](docs/screenshots/k8s-01-pods-services-pvc.png) | ![status](docs/screenshots/prom-02-requests-by-status-code.png) |
-| Pods, Services and the bound PVC | Requests by status code: the 500s start when the database goes down and stop when it is back |
-
-> The cluster, Prometheus and Grafana screenshots are from the platform's first deployment. The namespace and labels were still named after the first sample workload then, and were generalised afterwards. The UI preview shows the current web app against a local API.
-
-## Roadmap
-
-* GitHub Actions: run tests, build images, scan them with Trivy and push on tag
-* Alert delivery to email or Slack through a Grafana contact point
-* NetworkPolicies (default deny, allow web → API → database) on a CNI that enforces them
-* Helm chart or Argo CD application for GitOps deployment
-* k6 load test that shows the HPA scaling from 2 to 4 API pods
+| ![ui](docs/screenshots/web-01-ui.png) | ![targets](docs/screenshots/prom-01-targets-up.png) |
+| Web UI with the live platform view: serving pod, database latency, requests per replica | Prometheus: every API pod discovered through the Service and UP |
+| ![pods](docs/screenshots/k8s-01-pods-services-pvc.png) | ![error rate](docs/screenshots/prom-02-5xx-error-rate.png) |
+| Pods, Services, the bound PVC, HPA and PDBs | The alert's error-rate expression: two database outages, each back to 0% after recovery |
+| ![limits](docs/screenshots/k8s-02-limits-probes-hpa-top.png) | ![images](docs/screenshots/k8s-03-image-sizes-and-monitoring-stack.png) |
+| Requests, limits, probes, non-root users, read-only filesystems, `kubectl top` | Image sizes and the monitoring stack |
+| ![trivy](docs/screenshots/sec-01-trivy-scan.png) | ![load](docs/screenshots/load-01-k6-hpa-2-to-4.png) |
+| Trivy: 0 fixable HIGH or CRITICAL CVEs in either image | k6 load test and the HPA going from 2 to 4 pods |
 
 ## License
 
