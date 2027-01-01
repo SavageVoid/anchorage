@@ -35,6 +35,6 @@ fi
 # pick up ConfigMap changes
 kubectl -n monitoring rollout restart deploy/prometheus deploy/grafana
 for d in prometheus kube-state-metrics grafana; do
-  kubectl -n monitoring rollout status "deploy/$d" --timeout=180s
+  kubectl -n monitoring rollout status "deploy/$d" --timeout=300s
 done
 kubectl -n monitoring get pods,svc

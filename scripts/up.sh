@@ -26,9 +26,9 @@ if ! kubectl -n "$NS" get secret db-credentials >/dev/null 2>&1; then
 fi
 
 kubectl apply -k platform/k8s
-kubectl -n "$NS" rollout status deploy/postgres --timeout=180s
-kubectl -n "$NS" rollout status deploy/backend  --timeout=180s
-kubectl -n "$NS" rollout status deploy/frontend --timeout=180s
+kubectl -n "$NS" rollout status deploy/postgres --timeout=300s
+kubectl -n "$NS" rollout status deploy/backend  --timeout=300s
+kubectl -n "$NS" rollout status deploy/frontend --timeout=300s
 
 bash scripts/deploy-monitoring.sh
 
