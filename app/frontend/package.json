@@ -1,6 +1,6 @@
 {
   "name": "anchorage-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Web UI for the Anchorage sample workload: catalogue, cart and a live view of the replicas serving it.",
   "private": true,
   "type": "module",

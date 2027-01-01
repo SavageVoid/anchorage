@@ -23,7 +23,7 @@ resources:
 images:
   - name: anchorage-backend
     newName: docker.io/ayaanvashu/anchorage-backend
-    newTag: "1.0.0"
+    newTag: "1.0.1"
   - name: anchorage-frontend
     newName: docker.io/ayaanvashu/anchorage-frontend
-    newTag: "1.0.0"
+    newTag: "1.0.1"

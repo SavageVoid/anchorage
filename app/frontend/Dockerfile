@@ -14,8 +14,12 @@ ARG VITE_API_URL=""
 ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
-ARG APP_VERSION=1.0.0
+FROM nginxinc/nginx-unprivileged:1.31-alpine
+# security fixes published after the base image was built
+USER root
+RUN apk upgrade --no-cache
+USER 101
+ARG APP_VERSION=1.0.1
 LABEL org.opencontainers.image.title="anchorage-frontend" \
       org.opencontainers.image.source="https://github.com/SavageVoid/anchorage" \
       org.opencontainers.image.version=$APP_VERSION

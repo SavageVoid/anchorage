@@ -1,6 +1,6 @@
 {
   "name": "anchorage-api",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sample API workload for the Anchorage platform: book catalogue and orders on PostgreSQL, with Prometheus metrics.",
   "private": true,
   "type": "module",

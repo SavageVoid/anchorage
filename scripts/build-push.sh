@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build both images, tag them with a version and "latest", and push to Docker Hub.
 #
-#   scripts/build-push.sh 1.0.0            # build and push
-#   PUSH=0 scripts/build-push.sh 1.0.0     # build only
+#   scripts/build-push.sh 1.0.1            # build and push
+#   PUSH=0 scripts/build-push.sh 1.0.1     # build only
 #   KIND=1 PUSH=0 scripts/build-push.sh dev   # build and load into the Kind cluster
 #
 # Then set the same tag in platform/k8s/kustomization.yaml and `kubectl apply -k platform/k8s`.

@@ -4,7 +4,7 @@
 #  - no configuration baked in: DATABASE_URL and PORT come from the environment
 FROM node:22-alpine
 
-ARG APP_VERSION=1.0.0
+ARG APP_VERSION=1.0.1
 ENV NODE_ENV=production \
     APP_VERSION=$APP_VERSION
 
@@ -14,7 +14,14 @@ LABEL org.opencontainers.image.title="anchorage-backend" \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# Install production dependencies, then remove npm, npx, yarn and corepack: the
+# API runs with plain `node`, and the package managers carry most of the CVEs
+# a scanner finds in Node.js base images. apk upgrade pulls in Alpine fixes.
+RUN npm ci --omit=dev --no-audit --no-fund \
+ && npm cache clean --force \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+           /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg /root/.npm \
+ && apk upgrade --no-cache
 COPY src ./src
 
 USER node
